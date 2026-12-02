@@ -64,6 +64,12 @@ class TkView:
         self.root.bind("KP_Add", lambda _event: self.adjust_speed(1.25))
         self.root.bind("minus", lambda _event: self.adjust_speed(0.8))
         self.root.bind("KP_Subtract", lambda _event: self.adjust_speed(0.8))
+        self.root.bind("h", lambda event: self.spawn_herbivore(event))
+        self.root.bind("H", lambda event: self.spawn_herbivore(event))
+        self.root.bind("p", lambda event: self.spawn_parasite(event))
+        self.root.bind("P", lambda event: self.spawn_parasite(event))
+        self.canvas.bind("<Button-1>", self.spawn_herbivore)
+        self.canvas.bind("<Button-3>", self.spawn_parasite)
 
         self._last_frame = time.perf_counter()
 
@@ -81,6 +87,20 @@ class TkView:
     def reset(self) -> None:
         self.sim = Simulation(self.config)
         self._last_frame = time.perf_counter()
+
+    def _spawn_position(self, event: tk.Event[tk.Misc] | None) -> Vec2 | None:
+        if event is None or event.widget is not self.canvas:
+            return None
+        # Mouse event coordinates are already in canvas space.
+        return Vec2(float(event.x), float(event.y))
+
+    def spawn_herbivore(self, event: tk.Event[tk.Misc] | None = None) -> str:
+        self.sim.spawn_herbivore(self._spawn_position(event))
+        return "break"
+
+    def spawn_parasite(self, event: tk.Event[tk.Misc] | None = None) -> str:
+        self.sim.spawn_parasite(self._spawn_position(event))
+        return "break"
 
     def _tick(self) -> None:
         now = time.perf_counter()
@@ -138,7 +158,11 @@ class TkView:
                 self._draw_worm(parasite)
 
         mode = "PAUSED" if self.paused else f"speed {self.speed:g}x"
-        text = f"{self.sim.summary()}   {mode}\nSPACE pause   R reset   +/- speed   Q quit"
+        text = (
+            f"{self.sim.summary()}   {mode}\n"
+            "SPACE pause   R reset   +/- speed   Q quit\n"
+            "H/click spawn herbivore   P/right-click spawn parasite"
+        )
         canvas.create_text(
             8, 8, anchor="nw", text=text, fill=TEXT, font=("Consolas", 11)
         )

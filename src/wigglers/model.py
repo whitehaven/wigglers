@@ -121,6 +121,9 @@ class Simulation:
             self.rng.uniform(margin, max(margin, cfg.height - margin)),
         )
 
+    def _random_heading(self) -> float:
+        return normalize_angle(self.rng.random() * 2 * math.pi)
+
     def _make_herbivore(
         self,
         pos: Vec2 | None = None,
@@ -132,7 +135,7 @@ class Simulation:
         return Herbivore(
             id=self._new_id(),
             pos=(pos or self._random_position()).copy(),
-            heading=self.rng.random() * 2 * math.pi if heading is None else heading,
+            heading=self._random_heading() if heading is None else heading,
             size=cfg.herbivore_initial_size if size is None else size,
             health=cfg.herbivore_max_health if health is None else health,
             radius_scale=cfg.herbivore_radius_scale,
@@ -150,7 +153,7 @@ class Simulation:
         parasite = Parasite(
             id=self._new_id(),
             pos=(pos or self._random_position()).copy(),
-            heading=self.rng.random() * 2 * math.pi if heading is None else heading,
+            heading=self._random_heading() if heading is None else heading,
             size=cfg.parasite_initial_size if size is None else size,
             free_radius=cfg.parasite_free_radius,
             phase=self.rng.random() * 2 * math.pi,
@@ -178,6 +181,25 @@ class Simulation:
         self.parasites = [
             self._make_free_parasite() for _ in range(cfg.initial_parasites)
         ]
+
+    # ------------------------------------------------------------------
+    # Public spawning
+    # ------------------------------------------------------------------
+    def spawn_herbivore(self, pos: Vec2 | None = None) -> Herbivore | None:
+        """Add a herbivore at ``pos`` (or randomly) facing a random direction."""
+        if len(self.herbivores) >= self.config.max_herbivores:
+            return None
+        herbivore = self._make_herbivore(pos=pos, heading=self._random_heading())
+        self.herbivores.append(herbivore)
+        return herbivore
+
+    def spawn_parasite(self, pos: Vec2 | None = None) -> Parasite | None:
+        """Add a free-living parasite at ``pos`` (or randomly) with random heading."""
+        if len(self.parasites) >= self.config.max_parasites:
+            return None
+        parasite = self._make_free_parasite(pos=pos, heading=self._random_heading())
+        self.parasites.append(parasite)
+        return parasite
 
     # ------------------------------------------------------------------
     # Simulation loop
@@ -371,7 +393,7 @@ class Simulation:
     def _launch_offspring(self, parasite: Parasite, offspring: list[Parasite]) -> None:
         cfg = self.config
         for _ in range(cfg.parasite_offspring_count):
-            angle = self.rng.random() * 2 * math.pi
+            angle = self._random_heading()
             origin = parasite.pos + Vec2.from_angle(angle, cfg.parasite_free_radius * 2)
             larva = self._make_free_parasite(pos=origin, heading=angle)
             offspring.append(larva)

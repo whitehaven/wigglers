@@ -28,11 +28,15 @@ Useful options: `--width`, `--height`, `--seed`, `--herbivores`, `--algae`,
 
 ## Controls
 
-| Key | Action |
+| Input | Action |
 | --- | --- |
 | `Space` | Pause / resume |
 | `R` | Reset the world |
 | `+` / `-` | Change simulation speed |
+| `H` | Spawn a herbivore at a random position, facing a random direction |
+| `P` | Spawn a parasite at a random position, facing a random direction |
+| Left click | Spawn a herbivore at the cursor, facing a random direction |
+| Right click | Spawn a parasite at the cursor, facing a random direction |
 | `Q` | Quit |
 
 ## Behaviour

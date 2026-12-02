@@ -6,6 +6,7 @@ import unittest
 from dataclasses import replace
 
 from wigglers.config import Config
+from wigglers.geometry import Vec2
 from wigglers.model import Simulation
 
 
@@ -86,6 +87,26 @@ class SimulationTests(unittest.TestCase):
 
         self.assertEqual(parasite.state, "attached")
         self.assertIs(parasite.host, herbivore)
+
+    def test_spawn_herbivore_random_direction(self) -> None:
+        simulation = Simulation(small_config(seed=1))
+        spawned = simulation.spawn_herbivore(Vec2(42.0, 84.0))
+
+        self.assertIsNotNone(spawned)
+        assert spawned is not None
+        self.assertEqual(len(simulation.herbivores), 1)
+        self.assertEqual((spawned.pos.x, spawned.pos.y), (42.0, 84.0))
+        self.assertGreaterEqual(spawned.heading, -3.141592653589793)
+        self.assertLessEqual(spawned.heading, 3.141592653589793)
+
+    def test_spawn_parasite_respects_max(self) -> None:
+        simulation = Simulation(small_config(max_parasites=1))
+        first = simulation.spawn_parasite(Vec2(10.0, 10.0))
+        second = simulation.spawn_parasite(Vec2(20.0, 20.0))
+
+        self.assertIsNotNone(first)
+        self.assertIsNone(second)
+        self.assertEqual(len(simulation.parasites), 1)
 
 
 if __name__ == "__main__":
