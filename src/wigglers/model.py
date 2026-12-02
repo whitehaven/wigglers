@@ -93,6 +93,17 @@ class Parasite:
         return self.free_radius if self.state == "free" else self.free_radius * self.size
 
 
+@dataclass(frozen=True, slots=True)
+class PopulationCounts:
+    """Snapshot of the counts that are useful for logging and display."""
+
+    algae: int
+    herbivores: int
+    loose_parasites: int
+    infected_herbivores: int
+    infecting_parasites: int
+
+
 class Simulation:
     """Advances the ecosystem forward in time."""
 
@@ -421,11 +432,33 @@ class Simulation:
     # ------------------------------------------------------------------
     # Introspection
     # ------------------------------------------------------------------
+    def counts(self) -> PopulationCounts:
+        """Return the current population counts used for display and logging."""
+        attached = [
+            parasite
+            for parasite in self.parasites
+            if parasite.state == "attached"
+            and parasite.host is not None
+            and parasite.host.alive
+        ]
+        infected_hosts = {id(parasite.host) for parasite in attached}
+        return PopulationCounts(
+            algae=len(self.algae),
+            herbivores=len(self.herbivores),
+            loose_parasites=sum(
+                1 for parasite in self.parasites if parasite.state == "free"
+            ),
+            infected_herbivores=len(infected_hosts),
+            infecting_parasites=len(attached),
+        )
+
     def summary(self) -> str:
-        attached = sum(1 for p in self.parasites if p.state == "attached")
+        counts = self.counts()
         algae_energy = sum(p.energy for p in self.algae)
         return (
-            f"t={self.time:6.1f}s  herbivores={len(self.herbivores):3d}  "
-            f"algae={algae_energy:6.0f}  parasites={len(self.parasites):3d} "
-            f"(attached {attached})"
+            f"t={self.time:6.1f}s  herbivores={counts.herbivores:3d}  "
+            f"algae={counts.algae:2d} ({algae_energy:5.0f} energy)  "
+            f"loose={counts.loose_parasites:3d}  "
+            f"infected={counts.infected_herbivores:3d}  "
+            f"worms={counts.infecting_parasites:3d}"
         )

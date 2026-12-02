@@ -6,7 +6,7 @@ import unittest
 from dataclasses import replace
 
 from wigglers.config import Config
-from wigglers.geometry import Vec2
+from wigglers.geometry import Vec2, fit_view
 from wigglers.model import Simulation
 
 
@@ -107,6 +107,33 @@ class SimulationTests(unittest.TestCase):
         self.assertIsNotNone(first)
         self.assertIsNone(second)
         self.assertEqual(len(simulation.parasites), 1)
+
+    def test_fit_view_letterboxes_with_uniform_scale(self) -> None:
+        scale, offset_x, offset_y = fit_view(800, 400, 400, 400)
+
+        self.assertEqual(scale, 1.0)
+        self.assertEqual(offset_x, 200.0)
+        self.assertEqual(offset_y, 0.0)
+
+    def test_counts_separate_loose_and_attached_parasites(self) -> None:
+        config = small_config(initial_herbivores=1, initial_parasites=0)
+        simulation = Simulation(config)
+        host = simulation.herbivores[0]
+        loose = simulation.spawn_parasite(Vec2(10.0, 10.0))
+        attached = simulation.spawn_parasite(host.pos.copy())
+
+        self.assertIsNotNone(loose)
+        self.assertIsNotNone(attached)
+        assert attached is not None
+        attached.state = "attached"
+        attached.host = host
+
+        counts = simulation.counts()
+        self.assertEqual(counts.algae, 0)
+        self.assertEqual(counts.herbivores, 1)
+        self.assertEqual(counts.loose_parasites, 1)
+        self.assertEqual(counts.infected_herbivores, 1)
+        self.assertEqual(counts.infecting_parasites, 1)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,8 @@ import time
 import tkinter as tk
 
 from .config import Config
-from .geometry import Vec2, clamp
+from .csv_log import CsvLogger
+from .geometry import Vec2, clamp, fit_view
 from .model import Parasite, Simulation
 
 BACKGROUND = "#0b1020"
@@ -36,15 +37,24 @@ def mix_hex(first: str, second: str, fraction: float) -> str:
 class TkView:
     """A window that advances and draws a :class:`Simulation`."""
 
-    def __init__(self, sim: Simulation, config: Config, speed: float = 1.0) -> None:
+    def __init__(
+        self,
+        sim: Simulation,
+        config: Config,
+        speed: float = 1.0,
+        logger: CsvLogger | None = None,
+    ) -> None:
         self.sim = sim
         self.config = config
         self.speed = speed
         self.paused = False
+        self.logger = logger
 
         self.root = tk.Tk()
         self.root.title("Wigglers")
-        self.root.resizable(False, False)
+        self.root.resizable(True, True)
+        self.root.minsize(320, 240)
+        self.root.geometry(f"{config.width}x{config.height}")
         self.root.protocol("WM_DELETE_WINDOW", self.root.quit)
 
         self.canvas = tk.Canvas(
@@ -54,7 +64,12 @@ class TkView:
             bg=BACKGROUND,
             highlightthickness=0,
         )
-        self.canvas.pack()
+        self.canvas.pack(fill="both", expand=True)
+
+        # Updated on every draw; maps simulation coordinates to canvas pixels.
+        self._scale = 1.0
+        self._offset_x = 0.0
+        self._offset_y = 0.0
 
         self.root.bind("<space>", lambda _event: self.toggle_pause())
         self.root.bind("r", lambda _event: self.reset())
@@ -86,13 +101,32 @@ class TkView:
 
     def reset(self) -> None:
         self.sim = Simulation(self.config)
+        if self.logger is not None:
+            self.logger.reset(self.sim)
         self._last_frame = time.perf_counter()
 
     def _spawn_position(self, event: tk.Event[tk.Misc] | None) -> Vec2 | None:
         if event is None or event.widget is not self.canvas:
             return None
-        # Mouse event coordinates are already in canvas space.
-        return Vec2(float(event.x), float(event.y))
+        # Convert canvas pixels back into simulation coordinates. Clicks in the
+        # letterboxed margins are ignored.
+        x = (float(event.x) - self._offset_x) / self._scale
+        y = (float(event.y) - self._offset_y) / self._scale
+        if not (0 <= x <= self.config.width and 0 <= y <= self.config.height):
+            return None
+        return Vec2(x, y)
+
+    def _screen(self, point: Vec2) -> tuple[float, float]:
+        return self._offset_x + point.x * self._scale, self._offset_y + point.y * self._scale
+
+    def _oval(self, centre: Vec2, radius: float, **options: object) -> None:
+        x, y = self._screen(centre)
+        scaled_radius = max(0.5, radius * self._scale)
+        self.canvas.create_oval(
+            x - scaled_radius, y - scaled_radius,
+            x + scaled_radius, y + scaled_radius,
+            **options,
+        )
 
     def spawn_herbivore(self, event: tk.Event[tk.Misc] | None = None) -> str:
         self.sim.spawn_herbivore(self._spawn_position(event))
@@ -109,6 +143,8 @@ class TkView:
 
         if not self.paused:
             self.sim.step(dt * self.speed)
+            if self.logger is not None:
+                self.logger.maybe_record(self.sim)
         self._draw()
         self.root.after(16, self._tick)
 
@@ -116,44 +152,47 @@ class TkView:
         canvas = self.canvas
         canvas.delete("all")
 
+        view_width = canvas.winfo_width()
+        view_height = canvas.winfo_height()
+        if view_width <= 1 or view_height <= 1:
+            view_width, view_height = self.config.width, self.config.height
+        self._scale, self._offset_x, self._offset_y = fit_view(
+            view_width, view_height, self.config.width, self.config.height
+        )
+
         for patch in self.sim.algae:
-            x, y = patch.pos.x, patch.pos.y
-            radius = patch.visual_radius
-            canvas.create_oval(
-                x - radius, y - radius, x + radius, y + radius,
+            self._oval(
+                patch.pos, patch.visual_radius,
                 fill=ALGAE_OUTER, outline="#2f7d43", width=1,
             )
-            inner = radius * max(0.2, patch.fraction**0.5)
-            canvas.create_oval(
-                x - inner, y - inner, x + inner, y + inner,
-                fill=ALGAE_INNER, outline="",
-            )
+            inner = patch.visual_radius * max(0.2, patch.fraction**0.5)
+            self._oval(patch.pos, inner, fill=ALGAE_INNER, outline="")
 
         for herbivore in self.sim.herbivores:
-            x, y = herbivore.pos.x, herbivore.pos.y
-            radius = herbivore.radius
             health = herbivore.health_fraction
             colour = mix_hex(HERBIVORE_HURT, HERBIVORE_HEALTHY, health)
-            canvas.create_oval(
-                x - radius, y - radius, x + radius, y + radius,
+            self._oval(
+                herbivore.pos, herbivore.radius,
                 fill=colour, outline=HERBIVORE_OUTLINE, width=1,
             )
-            nose = herbivore.pos + Vec2.from_angle(herbivore.heading, radius * 1.4)
-            canvas.create_line(x, y, nose.x, nose.y, fill=HERBIVORE_OUTLINE, width=1)
+            nose = herbivore.pos + Vec2.from_angle(
+                herbivore.heading, herbivore.radius * 1.4
+            )
+            x, y = self._screen(herbivore.pos)
+            nose_x, nose_y = self._screen(nose)
+            canvas.create_line(
+                x, y, nose_x, nose_y, fill=HERBIVORE_OUTLINE, width=1
+            )
+            ring = (herbivore.radius + 3) * self._scale
             canvas.create_arc(
-                x - radius - 3, y - radius - 3, x + radius + 3, y + radius + 3,
+                x - ring, y - ring, x + ring, y + ring,
                 start=90, extent=-360 * health, style="arc",
                 outline="#9be7a1", width=1,
             )
 
         for parasite in self.sim.parasites:
             if parasite.state == "free" or parasite.host is None:
-                x, y = parasite.pos.x, parasite.pos.y
-                radius = parasite.free_radius
-                canvas.create_oval(
-                    x - radius, y - radius, x + radius, y + radius,
-                    fill=PARASITE_FREE, outline="",
-                )
+                self._oval(parasite.pos, parasite.free_radius, fill=PARASITE_FREE, outline="")
             else:
                 self._draw_worm(parasite)
 
@@ -177,16 +216,18 @@ class TkView:
             angle = parasite.attach_angle + (index - (segments - 1) / 2) * 0.16
             distance = host.radius + 1.5 + 1.5 * math.sin(parasite.phase + index * 1.1)
             point = host.pos + Vec2.from_angle(angle, distance)
-            points.extend((point.x, point.y))
+            points.extend(self._screen(point))
 
         canvas.create_line(
             *points,
             fill=PARASITE_ATTACHED,
-            width=max(1, round(parasite.size * 2)),
+            width=max(1, round(parasite.size * 2 * self._scale)),
             capstyle="round",
         )
         head = Vec2(points[-2], points[-1])
+        head_radius = max(1.5, 2.0 * self._scale)
         canvas.create_oval(
-            head.x - 2, head.y - 2, head.x + 2, head.y + 2,
+            head.x - head_radius, head.y - head_radius,
+            head.x + head_radius, head.y + head_radius,
             fill="#ffe0ff", outline="",
         )

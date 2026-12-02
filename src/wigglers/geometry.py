@@ -56,6 +56,24 @@ def clamp(value: float, low: float, high: float) -> float:
     return max(low, min(high, value))
 
 
+def fit_view(
+    view_width: float, view_height: float, world_width: float, world_height: float
+) -> tuple[float, float, float]:
+    """Return ``(scale, offset_x, offset_y)`` for letterboxing a world in a view.
+
+    The scale is uniform so the simulation keeps its aspect ratio; offsets
+    centre the world inside any extra space.
+    """
+    view_width = max(1.0, view_width)
+    view_height = max(1.0, view_height)
+    world_width = max(1.0, world_width)
+    world_height = max(1.0, world_height)
+    scale = min(view_width / world_width, view_height / world_height)
+    offset_x = (view_width - world_width * scale) / 2
+    offset_y = (view_height - world_height * scale) / 2
+    return scale, offset_x, offset_y
+
+
 def normalize_angle(angle: float) -> float:
     """Wrap an angle into [-pi, pi]."""
     return math.atan2(math.sin(angle), math.cos(angle))
